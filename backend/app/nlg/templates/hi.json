@@ -1,0 +1,19 @@
+{
+  "review": "NEEDS NATIVE REVIEW",
+  "vehicle": {
+    "car": "{colour} कार",
+    "motorcycle": "{colour} दोपहिया वाहन, चालक ने {rider_colour} पहना है",
+    "bicycle": "{colour} साइकिल",
+    "auto_rickshaw": "{colour} ऑटो रिक्शा",
+    "bus": "{colour} बस",
+    "truck": "{colour} ट्रक",
+    "pedestrian": "पैदल यात्री",
+    "other": "{colour} वाहन"
+  },
+  "violations": {
+    "red_light_jump": "लाल बत्ती पार की है",
+    "stop_line_encroachment": "स्टॉप लाइन के आगे रुका है",
+    "zebra_encroachment": "ज़ेब्रा क्रॉसिंग को रोक रहा है"
+  },
+  "template": "ध्यान दें, {vehicle_desc}। आपने {violation}।{plate}{zone}"
+}

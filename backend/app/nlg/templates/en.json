@@ -1,0 +1,19 @@
+{
+  "review": "native-reviewed",
+  "vehicle": {
+    "car": "{colour} car",
+    "motorcycle": "{colour} two-wheeler, rider in {rider_colour}",
+    "bicycle": "{colour} bicycle",
+    "auto_rickshaw": "{colour} auto-rickshaw",
+    "bus": "{colour} bus",
+    "truck": "{colour} truck",
+    "pedestrian": "pedestrian",
+    "other": "{colour} vehicle"
+  },
+  "violations": {
+    "red_light_jump": "crossed the red light",
+    "stop_line_encroachment": "stopped beyond the stop line",
+    "zebra_encroachment": "are blocking the zebra crossing"
+  },
+  "template": "Attention, {vehicle_desc}. You {violation}.{plate}{zone}"
+}
