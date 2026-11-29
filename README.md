@@ -27,10 +27,12 @@ intervention, while retaining evidence and telemetry for review.
   Ultralytics detector when a model and its separate dependency are supplied.
 - **Violation and evidence processing:** Configurable stop-line and zebra-crossing zones
   support red-light jump, stop-line encroachment, and zebra encroachment detection.
-  Violations can be retained with snapshots and clips.
+  Violations can be retained with snapshots and clips. A fail-safe enrichment stage
+  aggregates vehicle attributes across frames and withholds body or rider colours when
+  scene lighting or agreement is not reliable.
 - **Traffic-light state:** A simulator and a video-based light source are available.
   A real traffic-controller integration is not included.
-- **Announcements:** English and Hindi warning text templates, a prioritized announcement
+- **Announcements:** English, Hindi, and Tamil warning text templates, a prioritized announcement
   queue, optional TTS routing, and a browser audio player are included. Speech is generated
   in memory and is not written to disk. A verified plate can be included if supplied by an
   upstream enrichment source; this repository does not read plates from images.
@@ -58,7 +60,7 @@ Camera source (simulated, webcam, file, or stream)
        |           +--> enrichment event interface
        |                       |
        |                       v
-       |                 English/Hindi warning queue
+       |                 Multilingual warning queue
        |                       |
        |                 browser audio / configured TTS
        |
@@ -161,9 +163,9 @@ API. Common development settings include:
 | `DB_PATH` | `data/myristic.db` | Violation/evidence database path |
 | `CLOUD_DB_PATH` | `data/cloud.db` | Loopback cloud database path |
 | `CLOUD_CLIENT` | `loopback` | Prototype cloud client |
-| `CLOUD_API_KEY` | `myristic-prototype-key` | API key for protected cloud routes |
+| `CLOUD_API_KEY` | empty | API key for protected cloud routes; required for HTTP cloud clients |
 | `AUDIO_TTS` | `auto` | TTS selection (`auto`, `espeak`, or `none`) |
-| `ANNOUNCE_LANGS` | `en,hi` | Enabled announcement languages |
+| `ANNOUNCE_LANGS` | `en,hi,ta` | Enabled announcement languages |
 | `WS_TOKEN` | empty | Optional WebSocket authentication token |
 
 `backend/config/zones.sample.json` is an example zone configuration. Copy it to
@@ -173,6 +175,27 @@ The project also supports environment variables for camera dimensions and frame 
 vision rate, tracking thresholds, violation thresholds, evidence retention, power
 simulation, announcement routing, outbox behavior, and WebSocket limits. See
 `backend/app/config.py` for the complete list.
+
+## Synthetic end-to-end demo
+
+Step 8 includes a scenario profile that connects the simulated camera, detector,
+traffic-light alignment, stop-line/zebra zones, enrichment, announcements, outbox,
+and loopback cloud store:
+
+```bash
+cd backend
+set -a
+. profiles/demo.env
+set +a
+python run.py
+```
+
+Open `/camera/stream`, `/vision/debug.jpg`, `/light/state`, `/violations`,
+`/enrichment/status`, `/announce/player`, and `/cloud/edge/status`. The demo key for
+cloud routes is `demo-only-key-change-me`; send it as `X-Api-Key`.
+
+The scenario detector and scenario plate reader use ground truth for software
+demonstration. They are not real-world detection or ANPR accuracy.
 
 ## Tests
 
@@ -195,7 +218,7 @@ backend/
     api/        FastAPI routes
     db/         SQLite models, persistence, and cloud store
     detectors/  Detection interfaces and implementations
-    nlg/        English and Hindi warning text
+    nlg/        English, Hindi, and Tamil warning text
     schemas/    API request schemas
     services/   Camera, vision, violations, audio, events, and more
     sources/    Simulated and OpenCV-backed input sources

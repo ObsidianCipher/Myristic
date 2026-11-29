@@ -13,6 +13,9 @@ import numpy as np
 from app.sources.base import Detection
 
 
+# The painted stop line (render() draws it at x=340 of 960 px). config/zones.scenario.json uses the same.
+STOP_LINE_X = 340 / 960
+
 VEHICLE_CLASSES = ("car", "motorcycle", "auto_rickshaw", "bus", "truck", "bicycle", "pedestrian")
 
 
@@ -48,13 +51,23 @@ class IntersectionScenario:
         spawn_per_cycle: int = 8,
         red_run_fraction: float = 0.15,
         cycle_s: float = 48.0,
+        loop: bool = False,
+        stop_x: float = STOP_LINE_X,
     ):
         self.clock = clock
+        # loop=True maps wall-clock (epoch) time onto the repeating cycle, so a live run keeps
+        # producing traffic. Vehicle start_s values are then seconds into the cycle. The default
+        # (False) keeps start_s as absolute seconds, which is what tests with a fake clock use.
+        self.loop = bool(loop)
+        self.stop_x = float(stop_x)
         self.seed = int(seed)
         self.width, self.height = frame_size
         self.light_state_fn = light_state_fn or (lambda ts: "green")
         self.red_run_fraction = float(red_run_fraction)
         self.cycle_s = float(cycle_s)
+        self._plan_state_fn: Callable[[float], str] = lambda t: "unknown"
+        self._spawn_per_cycle = int(spawn_per_cycle)
+        self._auto = vehicles is None
         if vehicles is None:
             self.vehicles = self._generated_vehicles(spawn_per_cycle)
         else:
@@ -73,27 +86,82 @@ class IntersectionScenario:
                     normalized.append(vehicle)
             self.vehicles = normalized
 
+    def align_to_light(self, plan_state_fn: Callable[[float], str], cycle_s: float) -> None:
+        """Lock the traffic to the signal plan: same cycle length, and (for generated traffic)
+        compliant vehicles reach the stop line on green while red runners reach it on red.
+        `plan_state_fn(t)` is the signal's PLAN (e.g. SimLightSource.state_at), not the service's
+        observed history, and the plan's cycle must start at t = 0 of the clock (no phase offset).
+        The lamp drawn in the frame still follows `light_state_fn`."""
+        self._plan_state_fn = plan_state_fn
+        self.cycle_s = float(cycle_s)
+        if self._auto:
+            self.vehicles = self._generated_vehicles(self._spawn_per_cycle)
+
+    def _longest_window(self, state: str, margin: float) -> Optional[tuple[float, float]]:
+        """Longest stretch of the cycle (in seconds) where the light shows `state`, shrunk by margin."""
+        step = 0.1
+        n = int(round(self.cycle_s / step))
+        best, run_start = None, None
+        for i in range(n + 1):
+            on = i < n and str(self._plan_state_fn(i * step)) == state
+            if on and run_start is None:
+                run_start = i * step
+            elif not on and run_start is not None:
+                run = (run_start, i * step)
+                if best is None or run[1] - run[0] > best[1] - best[0]:
+                    best = run
+                run_start = None
+        if best is None:
+            return None
+        lo, hi = best[0] + margin, best[1] - margin
+        if hi <= lo:  # window too short for the margins: aim for its middle
+            mid = (best[0] + best[1]) / 2
+            return mid, mid
+        return lo, hi
+
     def _generated_vehicles(self, count: int) -> list[ScenarioVehicle]:
         rng = random.Random(self.seed)
-        vehicles = []
         classes = VEHICLE_CLASSES[:-1]
         colours = [(30, 120, 220), (180, 60, 30), (40, 180, 80), (220, 180, 40), (130, 130, 130)]
+        green = self._longest_window("green", 1.0)
+        red = self._longest_window("red", 1.0)
+        aligned = green is not None and red is not None
+        n_red = min(count, max(1, round(count * self.red_run_fraction))) if aligned and self.red_run_fraction > 0 else 0
+        red_ids = set(rng.sample(range(count), n_red)) if n_red else set()
+        n_green = count - n_red
+        x0, x1 = -0.12, 1.12
+        # Slow vehicles would still be on screen when the cycle repeats and would jump back to the
+        # start, so each one must finish the whole crossing inside one cycle.
+        min_speed = (x1 - x0) / self.cycle_s * 1.05
+        g_i = r_i = 0
+        vehicles = []
         for i in range(count):
             cls = rng.choice(classes)
-            lane = 0.58 + i % 3 * 0.07
-            red_runner = rng.random() < self.red_run_fraction
-            phase = (i * 5.5) % self.cycle_s
+            lane = 0.48 + i % 3 * 0.09
+            speed = max(0.05 + rng.random() * 0.04, min_speed)
+            red_runner = i in red_ids
+            if aligned:
+                if red_runner:
+                    lo, hi = red; k, n = r_i, n_red; r_i += 1
+                else:
+                    lo, hi = green; k, n = g_i, n_green; g_i += 1
+                cross_at = lo + (hi - lo) * (k + 0.5) / max(n, 1)   # evenly spread through the window
+                start = (cross_at - (self.stop_x - x0) / speed) % self.cycle_s
+            else:
+                start = (i * 5.5) % self.cycle_s
             vehicles.append(ScenarioVehicle(
                 id=f"V{i+1:03d}", cls=cls,
                 body_colour=rng.choice(colours), rider_colour=(40, 40, 40),
-                plate=f"MH{12+i:02d}AB{1000+i}", start_s=phase,
-                speed=0.05 + rng.random() * 0.04,
-                waypoints=((-0.12, lane), (1.12, lane)) if red_runner else ((-0.12, lane), (1.12, lane)),
+                plate=f"MH{12+i:02d}AB{1000+i}", start_s=start, speed=speed,
+                waypoints=((x0, lane), (x1, lane)),
             ))
         return vehicles
 
     def position(self, vehicle: ScenarioVehicle, ts: float) -> Optional[tuple[float, float]]:
-        elapsed = float(ts) - vehicle.start_s
+        if self.loop:
+            elapsed = (float(ts) - vehicle.start_s) % self.cycle_s
+        else:
+            elapsed = float(ts) - vehicle.start_s
         if elapsed < 0:
             return None
         pts = np.asarray(vehicle.waypoints, dtype=np.float64)

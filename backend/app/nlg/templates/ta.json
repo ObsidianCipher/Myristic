@@ -1,0 +1,24 @@
+{
+  "review": "NEEDS NATIVE REVIEW",
+  "vehicle": {
+    "car": "{colour}க் கார்",
+    "motorcycle": "{colour} இருசக்கர வாகனம், ஓட்டுநர் {rider_colour} உடை அணிந்திருக்கிறார்",
+    "bicycle": "{colour}ச் சைக்கிள்",
+    "auto_rickshaw": "{colour} ஆட்டோ",
+    "bus": "{colour}ப் பேருந்து",
+    "truck": "{colour} லாரி",
+    "pedestrian": "பாதசாரி",
+    "other": "{colour} வாகனம்"
+  },
+  "vehicle_partial": {
+    "motorcycle_body_only": "{colour} இருசக்கர வாகனம்",
+    "motorcycle_rider_only": "இருசக்கர வாகனம், ஓட்டுநர் {rider_colour} உடை அணிந்திருக்கிறார்"
+  },
+  "zone": " {zone} அருகில்.",
+  "violations": {
+    "red_light_jump": "சிவப்பு சிக்னலைத் தாண்டிவிட்டீர்கள்",
+    "stop_line_encroachment": "நிறுத்தக் கோட்டைத் தாண்டி நிற்கிறீர்கள்",
+    "zebra_encroachment": "பாதசாரிகள் கடக்கும் இடத்தை மறித்து நிற்கிறீர்கள்"
+  },
+  "template": "கவனிக்கவும், {vehicle_desc}. நீங்கள் {violation}.{plate}{zone}"
+}

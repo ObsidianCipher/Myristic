@@ -25,7 +25,8 @@ def build_camera_source(spec: str, width: int = 640, height: int = 480,
         real_clock = _Clock(clock)
         scenario = IntersectionScenario(real_clock, seed=seed,
                                         light_state_fn=light_state_fn,
-                                        frame_size=(max(width, 960), max(height, 540)))
+                                        frame_size=(max(width, 960), max(height, 540)),
+                                        loop=True)
         return ScenarioCameraSource(real_clock, scenario,
                                     width=scenario.width, height=scenario.height)
     if spec == "webcam" or spec.startswith("webcam:"):

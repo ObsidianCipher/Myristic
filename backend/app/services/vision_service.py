@@ -39,7 +39,8 @@ class VisionService:
         self._frame_ts=0.0
         self._tracks=[]
         self._tracks_lock=threading.Lock()
-        self._queue_drops=0
+        self._queue_drops=0       # frames the bounded queue had to throw away (overload)
+        self._frames_skipped=0    # stale frames discarded in favour of a newer one (normal decimation)
         self._frames_processed=0
         self._measured_fps=0.0
         self._prev_process=0.0
@@ -76,17 +77,25 @@ class VisionService:
     def _run(self):
         next_t=time.monotonic()
         while not self._stop.is_set():
+            # Pace FIRST, holding no frame, so the frame taken below is as fresh as possible. (Taking a
+            # frame and then sleeping until the next slot made every detection about one slot late.)
+            delay=next_t-time.monotonic()
+            if delay>0 and self._stop.wait(delay):
+                break
             with self._queue_cv:
                 got=self._queue_cv.wait_for(lambda: bool(self._queue) or self._stop.is_set(),0.5)
                 if not got or self._stop.is_set():
                     continue
-                frame,frame_id,ts,queued_at=self._queue.popleft()
-            queue_wait=(time.monotonic()-queued_at)*1000.0
+                # Always work on the NEWEST frame; anything older is stale by now.
+                frame,frame_id,ts,queued_at=self._queue.pop()
+                self._frames_skipped+=len(self._queue)
+                self._queue.clear()
             now=time.monotonic()
-            if now<next_t:
-                self._stop.wait(next_t-now)
-                now=time.monotonic()
-            next_t=now+self._interval
+            queue_wait=(now-queued_at)*1000.0
+            # Fixed schedule, so the rate does not drift down by the processing time. If we are running
+            # behind (a slow detector), start the next frame at once on the newest image: never a burst
+            # of catch-up work on old frames.
+            next_t=max(next_t+self._interval,now)
             detect_start=time.monotonic()
             try:
                 detections=self.detector.detect(frame,ts)
@@ -158,10 +167,10 @@ class VisionService:
         with self._tracks_lock:
             processed=self._frames_processed; tracks=len(self._tracks); fps=self._measured_fps
         with self._queue_cv:
-            drops=self._queue_drops
+            drops=self._queue_drops; skipped=self._frames_skipped
         return {"running":bool(self._worker and self._worker.is_alive()),
                 "fps":round(fps,2),"frames_processed":processed,"tracks":tracks,
-                "queue_drops":drops,"queue_size":len(self._queue),
+                "queue_drops":drops,"frames_skipped":skipped,"queue_size":len(self._queue),
                 "latency_ms":{"queue_wait":percentiles(self._latencies["queue_wait_ms"]),
                               "detect":percentiles(self._latencies["detect_ms"]),
                               "track":percentiles(self._latencies["track_ms"]),

@@ -52,6 +52,12 @@ class EvidenceBuffer:
 
     feed = push
 
+    def frames_between(self, t0: float, t1: float) -> list:
+        """(timestamp, frame) pairs with t0 <= timestamp <= t1, oldest first. The arrays are the
+        buffer's own copies: read them, do not draw on them."""
+        with self._lock:
+            return [(t, frame) for t, _, frame in self._ring if t0 <= t <= t1]
+
     def capture(self, violation) -> Evidence:
         violation_id = violation.id
         ts = float(violation.ts)

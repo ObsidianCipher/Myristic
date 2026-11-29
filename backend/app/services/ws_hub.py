@@ -222,10 +222,21 @@ class WebSocketHub:
         except asyncio.CancelledError:
             raise
 
+    @staticmethod
+    def _is_local(websocket) -> bool:
+        client = getattr(websocket, "client", None)
+        host = getattr(client, "host", None)
+        # No peer address (unix socket, in-process) counts as local; "testclient" is Starlette's.
+        return host is None or host in ("127.0.0.1", "::1", "localhost", "testclient")
+
     async def serve(self, websocket):
-        offered_token = websocket.query_params.get("token", "")
-        if self.token and not hmac.compare_digest(offered_token, self.token):
-            await websocket.close(code=1008, reason="invalid token")
+        if self.token:
+            offered_token = websocket.query_params.get("token", "")
+            if not hmac.compare_digest(offered_token, self.token):
+                await websocket.close(code=1008, reason="invalid token")
+                return
+        elif not self._is_local(websocket):
+            await websocket.close(code=1008, reason="token required for remote clients")
             return
         async with self._clients_lock:
             if len(self._clients) >= self.max_clients:
@@ -331,6 +342,7 @@ class WebSocketHub:
 
     def status(self):
         return {
+            "auth": "token" if self.token else "local_only",
             "clients": len(self._clients),
             "max_clients": self.max_clients,
             "topics": sorted({topic for client in self._clients

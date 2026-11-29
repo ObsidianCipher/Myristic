@@ -16,12 +16,16 @@ MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
 
 
 def api_key_matches(candidate: str | None, expected: str) -> bool:
+    if not expected:      # no key configured: nothing matches, not even an empty header
+        return False
     if candidate is None:
         candidate = ""
     return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
 
 
 def require_api_key(x_api_key: str | None = Header(default=None, alias="X-Api-Key")):
+    if not settings.cloud_api_key:
+        raise HTTPException(503, "Cloud API is disabled: CLOUD_API_KEY is not set")
     if not api_key_matches(x_api_key, settings.cloud_api_key):
         raise HTTPException(401, "Invalid API key")
 

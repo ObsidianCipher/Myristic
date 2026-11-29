@@ -61,6 +61,12 @@ class CameraService:
         self._sub_lock = threading.Lock()
 
     # ------------------------------------------------------------ lifecycle
+    @property
+    def scenario(self):
+        """The synthetic intersection behind a scenario camera, else None. The detector, the light
+        service and the plate reader share it so they all see the same simulated world."""
+        return getattr(self._source, "scenario", None)
+
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return

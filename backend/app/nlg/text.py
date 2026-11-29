@@ -30,8 +30,23 @@ _HI_DIGITS = dict(zip("0123456789", ("शून्य", "एक", "दो", "त
 _HI_COLOURS = {
     "red": "लाल", "blue": "नीला", "green": "हरा", "black": "काला",
     "white": "सफेद", "yellow": "पीला", "grey": "धूसर", "gray": "धूसर",
-    "silver": "चांदी", "brown": "भूरा",
+    "silver": "चांदी", "brown": "भूरा", "orange": "नारंगी",
 }
+_TA_LETTERS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (
+    "ஏ", "பி", "சி", "டி", "ஈ", "எஃப்", "ஜி", "ஹெச்", "ஐ", "ஜே", "கே", "எல்", "எம்",
+    "என்", "ஓ", "பீ", "கியூ", "ஆர்", "எஸ்", "டீ", "யூ", "வி", "டபிள்யூ", "எக்ஸ்",
+    "வை", "ஜெட்",
+)))
+_TA_DIGITS = dict(zip("0123456789", ("பூஜ்ஜியம்", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து",
+                                     "ஆறு", "ஏழு", "எட்டு", "ஒன்பது")))
+_TA_COLOURS = {
+    "red": "சிவப்பு நிற", "blue": "நீல நிற", "green": "பச்சை நிற", "black": "கருப்பு நிற",
+    "white": "வெள்ளை நிற", "yellow": "மஞ்சள் நிற", "grey": "சாம்பல் நிற", "gray": "சாம்பல் நிற",
+    "silver": "வெள்ளி நிற", "brown": "பழுப்பு நிற", "orange": "ஆரஞ்சு நிற",
+}
+_COLOUR_WORDS = {"hi": _HI_COLOURS, "ta": _TA_COLOURS}
+_PLATE_PREFIX = {"en": " Registration: ", "hi": " नंबर: ", "ta": " பதிவு எண்: "}
+_SENTENCE_END = {"en": ".", "hi": "।", "ta": "."}
 _SHORT_VEHICLES = {
     "en": {
         "car": "car", "motorcycle": "two-wheeler", "bicycle": "bicycle",
@@ -43,8 +58,14 @@ _SHORT_VEHICLES = {
         "auto_rickshaw": "ऑटो रिक्शा", "bus": "बस", "truck": "ट्रक",
         "pedestrian": "पैदल यात्री", "other": "वाहन",
     },
+    "ta": {
+        "car": "கார்", "motorcycle": "இருசக்கர வாகனம்", "bicycle": "சைக்கிள்",
+        "auto_rickshaw": "ஆட்டோ", "bus": "பேருந்து", "truck": "லாரி",
+        "pedestrian": "பாதசாரி", "other": "வாகனம்",
+    },
 }
-_SPOKEN = {"en": (_EN_LETTERS, _EN_DIGITS), "hi": (_HI_LETTERS, _HI_DIGITS)}
+_SPOKEN = {"en": (_EN_LETTERS, _EN_DIGITS), "hi": (_HI_LETTERS, _HI_DIGITS),
+           "ta": (_TA_LETTERS, _TA_DIGITS)}
 
 
 @lru_cache(maxsize=8)
@@ -83,13 +104,23 @@ def _vehicle_desc(data: dict, templates: dict, lang: str) -> tuple[str, bool]:
     attrs = data.get("attributes") or {}
     body = _colour(data.get("body_colour") or attrs.get("body_colour") or attrs.get("colour"))
     rider = _colour(data.get("rider_colour") or attrs.get("rider_colour"))
-    if lang == "hi":
-        body = _HI_COLOURS.get(body.lower(), body)
-        rider = _HI_COLOURS.get(rider.lower(), rider)
-    vehicle_template = templates["vehicle"].get(cls, templates["vehicle"]["other"])
-    desc = vehicle_template.format(colour=body or "unknown-coloured",
-                                   rider_colour=rider or "unknown")
-    return desc, bool(body or rider)
+    words = _COLOUR_WORDS.get(lang)
+    if words is not None:
+        body = words.get(body.lower(), "") if body else ""
+        rider = words.get(rider.lower(), "") if rider else ""
+    plain = _SHORT_VEHICLES.get(lang, _SHORT_VEHICLES["en"])
+    vehicles = templates["vehicle"]
+    partial = templates.get("vehicle_partial", {})
+    if cls == "motorcycle" and (body or rider):
+        if body and rider:
+            template = vehicles["motorcycle"]
+        else:
+            template = partial["motorcycle_body_only" if body else "motorcycle_rider_only"]
+    elif body and cls != "pedestrian":
+        template = vehicles.get(cls, vehicles["other"])
+    else:
+        return plain.get(cls, plain["other"]), False
+    return template.format(colour=body, rider_colour=rider), bool(body or rider)
 
 
 def render_warning(data: dict, lang: str = "en", max_chars: int = MAX_TEXT_CHARS) -> str:
@@ -100,7 +131,7 @@ def render_warning(data: dict, lang: str = "en", max_chars: int = MAX_TEXT_CHARS
     desc, has_colours = _vehicle_desc(data, templates, lang)
     violation = templates["violations"].get(str(data.get("type")), "committed a traffic violation")
     zone_name = _colour(data.get("zone") or data.get("zone_name"))
-    zone = f" Near {zone_name}." if zone_name else ""
+    zone = templates.get("zone", " Near {zone}.").format(zone=zone_name) if zone_name else ""
 
     plate_status = str(data.get("plate_status") or "unverified")
     plate_value = data.get("plate_text", data.get("plate"))
@@ -111,7 +142,7 @@ def render_warning(data: dict, lang: str = "en", max_chars: int = MAX_TEXT_CHARS
     if plate_status == "verified" and plate_value:
         spoken_plate = spell_plate(str(plate_value), lang)
         if spoken_plate:
-            plate = (" Registration: " if lang == "en" else " नंबर: ") + spoken_plate + "."
+            plate = _PLATE_PREFIX.get(lang, _PLATE_PREFIX["en"]) + spoken_plate + "."
 
     def render(vehicle: str, zone_text: str) -> str:
         return templates["template"].format(vehicle_desc=vehicle, plate=plate,
@@ -126,5 +157,5 @@ def render_warning(data: dict, lang: str = "en", max_chars: int = MAX_TEXT_CHARS
         simple = simple_vehicles.get(cls, simple_vehicles["other"])
         text = render(simple, "")
     if len(text) > max_chars:
-        text = text[:max_chars].rsplit(" ", 1)[0].rstrip(" ,।.") + ("." if lang == "en" else "।")
+        text = text[:max_chars].rsplit(" ", 1)[0].rstrip(" ,।.") + _SENTENCE_END.get(lang, ".")
     return text

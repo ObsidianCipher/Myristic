@@ -3,15 +3,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import (announce, audio, camera, cloud, detections, events, light, power,
+from app.api import (announce, audio, camera, cloud, detections, enrichment, events, light, power,
                      redlist, system, violations, vision, waveform, ws, zones)
-from app.db import models  # noqa: F401
-from app.db.session import Base, engine
+from app.config import settings
 from app.deps import (
     get_camera_service,
     get_clock_service,
     get_db_logger,
     get_announcement_service,
+    get_enrichment_service,
     get_outbox_writer,
     get_outbox_service,
     get_heartbeat_service,
@@ -26,8 +26,6 @@ from app.deps import (
 )
 from app.services.event_bus import bridge_power_alerts
 
-Base.metadata.create_all(bind=engine)
-
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
@@ -39,6 +37,7 @@ async def lifespan(app: FastAPI):
     services = [
         get_clock_service(), bus, get_camera_service(), get_waveform_service(), power,
         get_light_service(), get_vision_service(), get_violation_service(),
+        *([get_enrichment_service()] if settings.enrich_enabled else []),
         get_db_logger(),
         get_announcement_service(),
         get_outbox_writer(), get_outbox_service(), get_heartbeat_service(),
@@ -70,6 +69,7 @@ app.include_router(ws.router)
 app.include_router(zones.router)
 app.include_router(vision.router)
 app.include_router(violations.router)
+app.include_router(enrichment.router)
 app.include_router(announce.router)
 app.include_router(cloud.router)
 

@@ -149,7 +149,12 @@ class ByteTracker:
             for t in self.tracks:
                 if t.age_s>self.max_age_s:
                     t.state="removed"
-            return [t.snapshot() for t in self.tracks if t.state!="removed"]
+            snapshot=[t.snapshot() for t in self.tracks if t.state!="removed"]
+            # Removed tracks leave for good. Keeping them grew memory and per-frame work without bound
+            # and let a NEW vehicle in the same spot be matched to a dead track, inheriting its id and
+            # its "confirmed" state. Ids stay monotonic (_next_id), so they are never reused.
+            self.tracks=[t for t in self.tracks if t.state!="removed"]
+            return snapshot
 
     step=update
 

@@ -10,6 +10,11 @@
     "pedestrian": "पैदल यात्री",
     "other": "{colour} वाहन"
   },
+  "vehicle_partial": {
+    "motorcycle_body_only": "{colour} दोपहिया वाहन",
+    "motorcycle_rider_only": "दोपहिया वाहन, चालक ने {rider_colour} पहना है"
+  },
+  "zone": " {zone} के पास।",
   "violations": {
     "red_light_jump": "लाल बत्ती पार की है",
     "stop_line_encroachment": "स्टॉप लाइन के आगे रुका है",

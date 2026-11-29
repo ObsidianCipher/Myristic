@@ -1,3 +1,4 @@
+import json
 import random
 import threading
 import time
@@ -178,6 +179,39 @@ def test_outbox_writer_enqueues_violation_enrichment_and_heartbeat(tmp_path):
     assert "edge-7" in rows[2]["payload_json"]
 
 
+def test_every_outbox_violation_row_is_accepted_by_the_cloud(tmp_path):
+    """The enriched event carries violation_id, not id. It used to be parked forever with
+    'violation payload requires id', so the cloud never got the plate or colour."""
+    from app.db.cloud_store import CloudStore
+    clock = Clock()
+    bus = EventBus(clock)
+    db = Database(tmp_path / "accepted.db")
+    db.migrate()
+    writer = OutboxWriter(bus, db, SQLiteOutboxRepository(), clock, "edge-7")
+    bus.start()
+    writer.start()
+    bus.publish("violation.detected", {"id": "v1", "type": "red_light_jump"}, "test")
+    bus.publish("violation.enriched", {"violation_id": "v1", "plate_status": "verified",
+                                       "body_colour": "blue"}, "test")
+    deadline = time.monotonic() + 2
+    while writer._queue.unfinished_tasks and time.monotonic() < deadline:
+        time.sleep(0.01)
+    writer.stop()
+    bus.stop()
+    rows = [r for r in get_rows(db) if r["kind"] == "violation"]
+    assert len(rows) == 2
+    cloud = CloudStore(tmp_path / "cloud.db")
+    cloud.migrate()
+    items = [{"id": i, "idempotency_key": r["idempotency_key"], "kind": r["kind"],
+              "payload": json.loads(r["payload_json"])} for i, r in enumerate(rows)]
+    assert [x["status"] for x in cloud.ingest(items, now=1.0)] == [200, 200]
+    merged = cloud.list_violations(10, 0)
+    assert len(merged) == 1
+    assert merged[0]["payload"]["type"] == "red_light_jump"      # from the detected event
+    assert merged[0]["payload"]["plate_status"] == "verified"    # merged in from the enriched event
+    assert merged[0]["payload"]["body_colour"] == "blue"
+
+
 def test_slow_outbox_storage_does_not_block_bus_publishers(tmp_path):
     clock = Clock()
     bus = EventBus(clock)
@@ -218,6 +252,10 @@ def test_heartbeat_payload_and_cloud_sync_transitions(tmp_path):
     client.set_online(False)
     service.drain_once()
     service.drain_once()
+    deadline = time.monotonic() + 1  # the bus delivers on its own thread: wait, like the second event below
+    while not sync_events and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)  # leave room for a wrongly published duplicate to show up
     assert len(sync_events) == 1
     clock.value += 10
     client.set_online(True)

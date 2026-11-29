@@ -10,6 +10,11 @@
     "pedestrian": "pedestrian",
     "other": "{colour} vehicle"
   },
+  "vehicle_partial": {
+    "motorcycle_body_only": "{colour} two-wheeler",
+    "motorcycle_rider_only": "two-wheeler, rider in {rider_colour}"
+  },
+  "zone": " Near {zone}.",
   "violations": {
     "red_light_jump": "crossed the red light",
     "stop_line_encroachment": "stopped beyond the stop line",

@@ -112,7 +112,7 @@ class _OutputQueue:
 
 class AnnouncementService:
     def __init__(self, bus, audio, tts_router, outputs: dict, zones, clock,
-                 routing: dict | None = None, languages=("en", "hi"),
+                 routing: dict | None = None, languages=("en", "hi", "ta"),
                  max_age_s: float = 10, queue_max: int = 20):
         self.bus, self.audio, self.tts_router = bus, audio, tts_router
         if isinstance(outputs, dict):

@@ -10,13 +10,14 @@ from app.services.light_service import LightService
 from app.services.power_service import PowerService, PowerThresholds
 from app.services.waveform_service import WaveformService
 from app.services.zone_service import ZoneService
+from app.services.enrichment_service import EnrichmentService
 from app.services.evidence import EvidenceBuffer
 from app.services.violation_service import ViolationService
 from app.services.vision_service import VisionService
+from app.vision.plates import NullPlateReader, OCRPlateReader, ScenarioPlateReader, tesseract_ocr_fn
 from app.vision.tracker import ByteTracker
 from app.sources import (build_camera_source, build_detector_source, build_light_source,
                          build_power_source, build_signal_source)
-from app.db.session import SessionLocal
 from app.db.sqlite import SQLiteViolationRepository, init_database
 from app.services.db_logger import DbLogger
 from app.db.cloud_store import CloudStore
@@ -32,14 +33,6 @@ from app.services.tts_router import TTSRouter
 from app.services.announcement_service import AnnouncementService
 from app.sources.audio_outputs import BrowserOutput
 from app.services.ws_hub import WebSocketHub
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 @lru_cache
@@ -88,6 +81,8 @@ def get_cloud_client():
         url = settings.cloud_client[len("http:"):]
         if not url.startswith(("http://", "https://")):
             raise ValueError("CLOUD_CLIENT must be 'loopback' or 'http:<url>'")
+        if not settings.cloud_api_key:
+            raise ValueError("CLOUD_API_KEY must be set when CLOUD_CLIENT is http:<url>")
         return HttpCloudClient(url, settings.cloud_api_key)
     raise ValueError("CLOUD_CLIENT must be 'loopback' or 'http:<url>'")
 
@@ -273,7 +268,10 @@ def get_light_service() -> LightService:
     camera = get_camera_service()
     scenario = getattr(camera, "scenario", None)
     if scenario is not None:
-        scenario.light_state_fn = lambda ts: light.state_at(ts)
+        scenario.light_state_fn = lambda ts: light.state_at(ts)   # the lamp drawn in the frame
+        cycle = getattr(source, "cycle_s", None)
+        if cycle:   # lock the generated traffic to the signal plan (red runners on red, others on green)
+            scenario.align_to_light(source.state_at, cycle)
     return light
 
 
@@ -353,4 +351,31 @@ def get_zone_service() -> ZoneService:
         camera_service=get_camera_service(),
         path=settings.zones_file,
         autosave=settings.zones_autosave,
+    )
+
+
+@lru_cache
+def get_plate_reader():
+    spec = settings.enrich_plate_reader.strip().lower()
+    scenario = getattr(get_camera_service(), "scenario", None)
+    if spec == "auto":  # demo footage has ground truth; real feeds default to "no plate reading"
+        spec = "scenario" if scenario is not None else "none"
+    if spec == "none":
+        return NullPlateReader()
+    if spec == "scenario":
+        if scenario is None:
+            raise ValueError("ENRICH_PLATE_READER=scenario needs CAMERA_SOURCE=scenario")
+        return ScenarioPlateReader(scenario)
+    if spec == "tesseract":  # raises RuntimeError if tesseract is missing: fail loudly, not silently
+        return OCRPlateReader(tesseract_ocr_fn(), name="tesseract")
+    raise ValueError(f"Unknown ENRICH_PLATE_READER '{spec}'. Use auto | none | scenario | tesseract")
+
+
+@lru_cache
+def get_enrichment_service() -> EnrichmentService:
+    return EnrichmentService(
+        get_event_bus(), get_evidence_buffer(), get_clock_service(), get_plate_reader(),
+        sample_frames=settings.enrich_frames, lookback_s=settings.enrich_lookback_s,
+        colour_min_share=settings.enrich_colour_min_share, plate_min_votes=settings.enrich_plate_min_votes,
+        plate_min_conf=settings.enrich_plate_min_conf, allow_corrections=settings.enrich_plate_corrections,
     )

@@ -1,0 +1,35 @@
+{
+  "scenes": [
+    {
+      "camera_id": "cam0",
+      "frame_size": [960, 540],
+      "zones": [
+        {
+          "id": "main_stop_line",
+          "kind": "stop_line",
+          "points": [[0.3542, 0.3796], [0.3542, 0.7222]],
+          "approach": [1.0, 0.0],
+          "name": "Main stop line"
+        },
+        {
+          "id": "main_zebra",
+          "kind": "zebra",
+          "points": [[0.3646, 0.3796], [0.4229, 0.3796], [0.4229, 0.7222], [0.3646, 0.7222]],
+          "name": "Main zebra crossing"
+        },
+        {
+          "id": "main_signal_roi",
+          "kind": "signal_roi",
+          "points": [[0.8958, 0.0926], [0.9583, 0.0926], [0.9583, 0.2778], [0.8958, 0.2778]],
+          "name": "Signal head"
+        },
+        {
+          "id": "main_junction",
+          "kind": "junction",
+          "points": [[0.2604, 0.2963], [0.7396, 0.2963], [0.7396, 0.7222], [0.2604, 0.7222]],
+          "name": "Junction box"
+        }
+      ]
+    }
+  ]
+}

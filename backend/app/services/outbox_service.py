@@ -187,6 +187,8 @@ class OutboxWriter:
             if event.topic == "violation.enriched":
                 payload["event"] = "enriched"
             payload.setdefault("evidence_ref", f"violation/{violation_id}")
+            # The cloud requires payload["id"]; the enriched event only carries "violation_id".
+            payload.setdefault("id", violation_id)
             return "violation", payload, violation_id
         heartbeat_id = str(payload.get("heartbeat_id") or uuid.uuid4().hex)
         payload.setdefault("gateway_id", self.gateway_id)

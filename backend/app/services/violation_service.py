@@ -7,9 +7,16 @@
   inside a junction zone, meaning it stopped over the line instead of completing a run-through.
 - zebra_encroachment: during red, a stationary track's bbox overlaps a zebra zone beyond threshold.
 Unknown light states are suppressed. Exactly one violation is emitted per track/type/red phase.
+Only CONFIRMED tracks are evaluated: a tentative track may be a false detection, and a lost track's
+position is only the tracker's prediction, so neither is good enough evidence for a fine.
+
+Per-track memory (_dedup, _side_history) is pruned as tracks leave the tracker's live set, so it is
+bounded by the number of live tracks, not by uptime. The tracker never reuses an id, so a pruned key
+can never be needed again. Evaluation runs on the single vision worker thread.
 """
 from __future__ import annotations
 
+import collections
 import logging
 import math
 import threading
@@ -22,6 +29,8 @@ from app.events import VIOLATION_DETECTED
 from app.geometry import bbox_polygon_overlap, signed_distance_to_line, to_pixels
 
 log = logging.getLogger("violations")
+
+_LATENCY_WINDOW = 1000   # detection latencies kept for the p50/p95 in status()
 
 
 @dataclass(frozen=True)
@@ -74,21 +83,16 @@ class ViolationService:
         self._counts = {"red_light_jump": 0, "stop_line_encroachment": 0,
                         "zebra_encroachment": 0}
         self._suppressed_unknown = 0
-        self._dedup = set()
-        self._last_footprint = {}
-        self._side_history = {}
-        self._latencies = []
+        self._skipped_unconfirmed = 0
+        self._dedup = set()           # (track_id, type, zone_id, red_phase)
+        self._side_history = {}       # (track_id, stop_id) -> last side of the line
+        self._latencies = collections.deque(maxlen=_LATENCY_WINDOW)
         self._lock = threading.Lock()
         self._subscribers = []
         self._sub_lock = threading.Lock()
         self._counter = 0
         self._callback = self._on_vision
         vision.subscribe(self._callback)
-
-        try:
-            evidence.feed if hasattr(evidence, "feed") else None
-        except Exception:
-            pass
 
     def start(self):
         # Vision and evidence are subscribed in __init__; this keeps service lifecycle consistent.
@@ -107,6 +111,10 @@ class ViolationService:
                 self._subscribers.remove(callback)
 
     def _on_vision(self, frame_ts: float, frame_id: int, frame, tracks):
+        # The tracker's snapshot is its full live set and ids are never reused, so an id that is
+        # absent has been removed for good. Prune before the unknown-light early return so memory
+        # is released even while the light is unreadable.
+        self.prune({t.id for t in tracks})
         if hasattr(self.evidence, "push"):
             self.evidence.push(frame_ts, frame)
         state = self.light.state_at(frame_ts)
@@ -148,22 +156,59 @@ class ViolationService:
                     points.append((float(item[0]), (float(item[1]), float(item[2]))))
         return points
 
+    def prune(self, live_track_ids) -> int:
+        """Forget per-track state for every track id not in live_track_ids. Returns entries dropped."""
+        live = set(live_track_ids)
+        dead_dedup = [k for k in self._dedup if k[0] not in live]
+        dead_sides = [k for k in self._side_history if k[0] not in live]
+        self._dedup.difference_update(dead_dedup)
+        for k in dead_sides:
+            del self._side_history[k]
+        return len(dead_dedup) + len(dead_sides)
+
     def _stationary(self, track, frame_ts: float) -> bool:
-        points = self._trajectory_points(track)
-        points = [p for p in points if p[0] <= frame_ts]
+        """True if the track has been (nearly) still for the LAST encroach_min_stop_s seconds.
+
+        Only that trailing window counts: a vehicle that drove for ten seconds and stopped two
+        seconds ago is stationary; averaging the whole trajectory would call it moving. There must
+        be a sample at or before the start of the window, so a track that has only just appeared is
+        never reported as having been stationary for the full duration.
+        """
+        points = [p for p in self._trajectory_points(track) if p[0] <= frame_ts]
         if len(points) < 2:
             return False
-        window = points
-        if len(window) < 2:
+        end_ts, end_pt = points[-1]
+        cutoff = end_ts - self.encroach_min_stop_s
+        anchor = None
+        for ts, pt in points:          # the newest sample at or before the cutoff
+            if ts <= cutoff + 1e-9:
+                anchor = (ts, pt)
+            else:
+                break
+        if anchor is None:
             return False
-        duration = max(window[-1][0]-window[0][0], 1e-9)
-        if duration + 1e-9 < self.encroach_min_stop_s:
-            return False
-        dx = window[-1][1][0]-window[0][1][0]
-        dy = window[-1][1][1]-window[0][1][1]
-        return math.hypot(dx, dy)/duration <= 8.0
+        duration = max(end_ts - anchor[0], 1e-9)
+        dx = end_pt[0] - anchor[1][0]
+        dy = end_pt[1] - anchor[1][1]
+        return math.hypot(dx, dy) / duration <= 8.0
+
+    @staticmethod
+    def _line_normal(a, b, approach):
+        """Unit normal of line a-b pointing in the approach direction, or None for a degenerate line."""
+        line_dir = b - a
+        line_len = float(np.linalg.norm(line_dir))
+        if line_len <= 0:
+            return None
+        n = np.array([-line_dir[1], line_dir[0]]) / line_len
+        if float(n @ approach) < 0:
+            n = -n
+        return n
 
     def _evaluate_track(self, track, frame_ts: float, frame_id: int) -> list[Violation]:
+        if getattr(track, "state", "confirmed") != "confirmed":
+            with self._lock:
+                self._skipped_unconfirmed += 1
+            return []
         scene = self._scene()
         if scene is None:
             return []
@@ -186,17 +231,9 @@ class ViolationService:
                 a = to_pixels(stop.points[0], scene.frame_size)
                 b = to_pixels(stop.points[1], scene.frame_size)
                 p = footprint
-                approach = np.asarray(stop.approach, dtype=np.float64)
-                line_dir = b-a
-                line_len = float(np.linalg.norm(line_dir))
-                if line_len <= 0:
+                n = self._line_normal(a, b, np.asarray(stop.approach, dtype=np.float64))
+                if n is None:
                     continue
-                n_candidates = [np.array([-line_dir[1], line_dir[0]])/line_len,
-                                np.array([line_dir[1], -line_dir[0]])/line_len]
-                n = n_candidates[0]
-                approach_pixel = approach
-                if float(n @ approach_pixel) < 0:
-                    n = n_candidates[1]
                 margin_px = self.jitter_margin_norm * max(scene.frame_size)
                 d = float((p-a) @ n)
 
@@ -237,14 +274,9 @@ class ViolationService:
                     a = to_pixels(stop.points[0], scene.frame_size)
                     b = to_pixels(stop.points[1], scene.frame_size)
                     p = footprint
-                    line_dir = b-a
-                    line_len = float(np.linalg.norm(line_dir))
-                    if line_len <= 0:
+                    n = self._line_normal(a, b, np.asarray(stop.approach, dtype=np.float64))
+                    if n is None:
                         continue
-                    n = np.array([-line_dir[1], line_dir[0]])/line_len
-                    approach = np.asarray(stop.approach, dtype=np.float64)
-                    if float(n @ approach) < 0:
-                        n = -n
                     dist_norm = float((p-a) @ n)/max(scene.frame_size)
                     if dist_norm > self.encroach_min_past_norm:
                         inside_junction = any(z.kind == "junction" and
@@ -349,6 +381,8 @@ class ViolationService:
                 p50=p95=None
             return {"history":len(self._history),"counts":counts,
                     "suppressed_unknown":suppressed,
+                    "skipped_unconfirmed":self._skipped_unconfirmed,
+                    "tracked_state":{"dedup":len(self._dedup),"side_history":len(self._side_history)},
                     "detection_latency_s":{"p50":p50,"p95":p95},
                     "detection_latency_ms":{"p50":None if p50 is None else p50*1000.0,
                                             "p95":None if p95 is None else p95*1000.0}}

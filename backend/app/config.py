@@ -75,6 +75,16 @@ class Settings:
     evidence_pre_s: float = float(os.getenv("EVIDENCE_PRE_S", "2"))
     evidence_post_s: float = float(os.getenv("EVIDENCE_POST_S", "2"))
     evidence_max_violations: int = int(os.getenv("EVIDENCE_MAX_VIOLATIONS", "50"))
+
+    # enrichment: attributes + plate verification (publishes violation.enriched)
+    enrich_enabled: bool = os.getenv("ENRICH_ENABLED", "1").strip().lower() in ("1", "true", "yes", "on")
+    enrich_plate_reader: str = os.getenv("ENRICH_PLATE_READER", "auto")  # auto | none | scenario | tesseract
+    enrich_frames: int = int(os.getenv("ENRICH_FRAMES", "3"))
+    enrich_lookback_s: float = float(os.getenv("ENRICH_LOOKBACK_S", "1.0"))
+    enrich_colour_min_share: float = float(os.getenv("ENRICH_COLOUR_MIN_SHARE", "0.45"))
+    enrich_plate_min_votes: int = int(os.getenv("ENRICH_PLATE_MIN_VOTES", "2"))
+    enrich_plate_min_conf: float = float(os.getenv("ENRICH_PLATE_MIN_CONF", "0.85"))
+    enrich_plate_corrections: bool = os.getenv("ENRICH_PLATE_CORRECTIONS", "1").strip().lower() in ("1", "true", "yes", "on")
     evidence_max_mb: float = float(os.getenv("EVIDENCE_MAX_MB", "64"))
 
     # ---- durable violation, evidence, and announcement storage
@@ -84,12 +94,12 @@ class Settings:
     db_batch_ms: int = int(os.getenv("DB_BATCH_MS", "200"))
 
     # ---- public-warning announcements
-    announce_langs: str = os.getenv("ANNOUNCE_LANGS", "en,hi")
+    announce_langs: str = os.getenv("ANNOUNCE_LANGS", "en,hi,ta")
     announce_max_age_s: float = float(os.getenv("ANNOUNCE_MAX_AGE_S", "10"))
     announce_queue_max: int = int(os.getenv("ANNOUNCE_QUEUE_MAX", "20"))
     announce_routing: str = os.getenv("ANNOUNCE_ROUTING", "{}")
     tts_engines: str = os.getenv(
-        "TTS_ENGINES", '{"en":["espeak","none"],"hi":["espeak","none"]}'
+        "TTS_ENGINES", '{"en":["espeak","none"],"hi":["espeak","none"],"ta":["espeak","none"]}'
     )
     tts_cache_size: int = int(os.getenv("TTS_CACHE_SIZE", "64"))
     announce_clip_ttl_s: float = float(os.getenv("ANNOUNCE_CLIP_TTL_S", "60"))
@@ -97,7 +107,10 @@ class Settings:
 
     # ---- edge-to-cloud store-and-forward
     cloud_client: str = os.getenv("CLOUD_CLIENT", "loopback")
-    cloud_api_key: str = os.getenv("CLOUD_API_KEY", "myristic-prototype-key")
+    # No built-in default: a key that ships in the source is a key everyone knows. Unset means the
+    # /cloud API answers 503 (fail closed) and CLOUD_CLIENT=http:<url> refuses to start. The
+    # in-process loopback client does not use it. Set a long random value (>= 16 characters).
+    cloud_api_key: str = os.getenv("CLOUD_API_KEY", "")
     cloud_db_path: str = os.getenv("CLOUD_DB_PATH", "data/cloud.db")
     outbox_batch: int = int(os.getenv("OUTBOX_BATCH", "20"))
     outbox_max_backoff_s: float = float(os.getenv("OUTBOX_MAX_BACKOFF_S", "60"))
@@ -106,6 +119,8 @@ class Settings:
 
     # ---- dashboard WebSocket
     ws_max_clients: int = int(os.getenv("WS_MAX_CLIENTS", "20"))
+    # Empty token = local-only: only loopback clients may connect. Set WS_TOKEN to let remote
+    # dashboards in (they pass it as ?token=...).
     ws_token: str = os.getenv("WS_TOKEN", "")
     vision_ws_hz: float = float(os.getenv("VISION_WS_HZ", "5"))
     ws_client_queue: int = int(os.getenv("WS_CLIENT_QUEUE", "200"))
