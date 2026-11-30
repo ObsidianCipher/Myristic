@@ -1,0 +1,17 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - backend/profiles/demo.env
+    volumes:
+      - myristic-data:/app/backend/data
+      - myristic-storage:/app/backend/storage
+    restart: unless-stopped
+
+volumes:
+  myristic-data:
+  myristic-storage:

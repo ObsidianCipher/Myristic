@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+.pytest_cache
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+backend.zip
+backend/.pytest_cache
+backend/tests
+backend/data/*.db
+backend/storage/*.db

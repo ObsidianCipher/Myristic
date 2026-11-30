@@ -104,6 +104,32 @@ On Windows PowerShell, activate the environment with:
 
 ## Run the API
 
+### Docker
+
+Build and run the synthetic demo profile with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+The API is then available at `http://localhost:8000`, with `/docs` and `/health`.
+The Compose setup persists SQLite databases and evidence under named volumes.
+Stop the containers without deleting data:
+
+```bash
+docker compose down
+```
+
+To remove the containers and persisted data:
+
+```bash
+docker compose down -v
+```
+
+The container starts with `backend/profiles/demo.env`. Override environment variables
+by editing `compose.yaml`, passing them after `docker compose run`, or replacing
+`env_file` with your own environment file.
+
 The application expects its working directory to be `backend`, since default database
 and zone paths are relative to that directory:
 
@@ -241,3 +267,67 @@ requirements established and validated.
 ## License
 
 See [LICENSE](./LICENSE).
+
+## Myristic Console (Phase 1)
+
+The operator dashboard lives in `console/`. It provides a live intersection monitor,
+violation review with evidence replay, and system health telemetry. REST and WebSocket
+traffic is proxied by Vite to the backend; the frontend does not add CORS behavior or
+store credentials in browser storage.
+
+### Install and run against the demo backend
+
+In one terminal, start the FastAPI demo as described above:
+
+```bash
+cd backend
+set -a
+. profiles/demo.env
+set +a
+python run.py
+```
+
+In another terminal:
+
+```bash
+cd console
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite defaults to proxying to
+`http://127.0.0.1:8000`; copy `.env.example` to `.env` and set `BACKEND_URL` to
+override it. The environment file contains no credentials.
+
+### Mock mode
+
+Start the fake REST/WebSocket service in one terminal:
+
+```bash
+cd console
+npm install
+npm run mock
+```
+
+In a second terminal, start Vite:
+
+```bash
+cd console
+npm run dev
+```
+
+The mock listens on port 8000 and emits the first violation after about 15 seconds.
+If the real backend is already using that port, set `MOCK_PORT` and `BACKEND_URL` to
+the same available port, for example `MOCK_PORT=8001 npm run mock` and
+`BACKEND_URL=http://127.0.0.1:8001 npm run dev`.
+
+### Console checks
+
+```bash
+cd console
+npm test
+npm run build
+```
+
+The test suite covers coordinate/track adapters, plate privacy, announcement
+de-duplication, clock correction, live feed caps, and axe checks on each Phase 1 screen.
