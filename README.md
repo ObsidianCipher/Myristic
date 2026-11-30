@@ -112,7 +112,10 @@ Build and run the synthetic demo profile with Docker Compose:
 docker compose up --build
 ```
 
-The API is then available at `http://localhost:8000`, with `/docs` and `/health`.
+The console is available at `http://localhost:5173`, and the API remains available
+inside Docker at `http://localhost:8000`. The console proxies API and WebSocket
+requests to the backend.
+
 The Compose setup persists SQLite databases and evidence under named volumes.
 Stop the containers without deleting data:
 

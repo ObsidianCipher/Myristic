@@ -12,6 +12,17 @@ services:
       - myristic-storage:/app/backend/storage
     restart: unless-stopped
 
+  console:
+    build:
+      context: .
+      dockerfile: console/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   myristic-data:
   myristic-storage:
